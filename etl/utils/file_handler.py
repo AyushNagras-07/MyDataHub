@@ -13,6 +13,11 @@ def move_file(file_path, destination_folder):
         file_name
     )
 
+    if os.path.exists(destination_path):
+        raise FileExistsError(
+            f"Destination file already exists: {destination_path}"
+        )
+
     shutil.move(
         file_path,
         destination_path

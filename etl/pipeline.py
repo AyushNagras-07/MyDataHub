@@ -109,113 +109,150 @@ def process_file(file_path,pipeline_run_id):
 def run_pipeline():
     start_time = time.time()
 
-    logger.info("Starting MyDataHub Batch ETL")
-    pipeline_run_id = retry_operation(
-        create_pipeline_run,
-        max_attempts=5,
-        delay=2,
-        retry_exceptions=RETRYABLE_DB_ERRORS
-    )
-
-    logger.info(
-        "Pipeline run created | run_id=%s",
-        pipeline_run_id
-    )
-
-    json_files = sorted(
-        RAW_FOLDER.glob("*.json")
-    )
-
-    logger.info(
-        "Found %s JSON files",
-        len(json_files)
-    )
-
+    json_files = []
     successful_files = []
     failed_files = []
+    pipeline_run_id = None
 
-    for file_path in json_files:
+    try:
+        logger.info("Starting MyDataHub Batch ETL")
 
-        success = process_file(file_path,pipeline_run_id)
-
-        if success:
-
-            move_file(
-                file_path,
-                PROCESSED_FOLDER
-            )
-
-            successful_files.append(
-                file_path.name
-            )
-
-            logger.info(
-                "File moved to processed: %s",
-                file_path.name
-            )
-
-        else:
-
-            move_file(
-                file_path,
-                FAILED_FOLDER
-            )
-
-            failed_files.append(
-                file_path.name
-            )
-
-            logger.info(
-                "File moved to failed: %s",
-                file_path.name
-            )
-
-
-    execution_time = time.time() - start_time
-
-    total_files = len(json_files)
-    successful_count = len(successful_files)
-    failed_count = len(failed_files)
-    if failed_count == 0:
-        status = "SUCCESS"
-
-    elif successful_count > 0:
-        status = "PARTIAL_SUCCESS"
-
-    else:
-        status = "FAILED"
-
-    success_rate = (
-        (successful_count / total_files) * 100
-        if total_files > 0
-        else 0
-    )
-
-    logger.info("=" * 50)
-    logger.info("BATCH PIPELINE SUMMARY")
-    logger.info("=" * 50)
-
-    logger.info("Total files: %s", total_files)
-    logger.info("Successful files: %s", successful_count)
-    logger.info("Failed files: %s", failed_count)
-    logger.info("Success rate: %.2f%%", success_rate)
-    logger.info("Execution time: %.2f seconds", execution_time)
-
-    if failed_files:
-        logger.info(
-            "Failed files list: %s",
-            failed_files
+        pipeline_run_id = retry_operation(
+            create_pipeline_run,
+            max_attempts=5,
+            delay=2,
+            retry_exceptions=RETRYABLE_DB_ERRORS
         )
 
-    logger.info("=" * 50)
-    complete_pipeline_run(
-        pipeline_run_id=pipeline_run_id,
-        total_files=total_files,
-        successful_files=successful_count,
-        failed_files=failed_count,
-        execution_time=execution_time,
-        status=status
-    )
+        logger.info(
+            "Pipeline run created | run_id=%s",
+            pipeline_run_id
+        )
+
+        json_files = sorted(
+            RAW_FOLDER.glob("*.json")
+        )
+
+        logger.info(
+            "Found %s JSON files",
+            len(json_files)
+        )
+
+        for file_path in json_files:
+
+            success = process_file(
+                file_path,
+                pipeline_run_id
+            )
+
+            if success:
+
+                move_file(
+                    file_path,
+                    PROCESSED_FOLDER
+                )
+
+                successful_files.append(
+                    file_path.name
+                )
+
+                logger.info(
+                    "File moved to processed: %s",
+                    file_path.name
+                )
+
+            else:
+
+                move_file(
+                    file_path,
+                    FAILED_FOLDER
+                )
+
+                failed_files.append(
+                    file_path.name
+                )
+
+                logger.info(
+                    "File moved to failed: %s",
+                    file_path.name
+                )
+
+        execution_time = time.time() - start_time
+
+        total_files = len(json_files)
+        successful_count = len(successful_files)
+        failed_count = len(failed_files)
+
+        if failed_count == 0:
+            status = "SUCCESS"
+        elif successful_count > 0:
+            status = "PARTIAL_SUCCESS"
+        else:
+            status = "FAILED"
+
+        success_rate = (
+            (successful_count / total_files) * 100
+            if total_files > 0
+            else 0
+        )
+
+        logger.info("=" * 50)
+        logger.info("BATCH PIPELINE SUMMARY")
+        logger.info("=" * 50)
+        logger.info("Total files: %s", total_files)
+        logger.info("Successful files: %s", successful_count)
+        logger.info("Failed files: %s", failed_count)
+        logger.info("Success rate: %.2f%%", success_rate)
+        logger.info("Execution time: %.2f seconds", execution_time)
+
+        if failed_files:
+            logger.info(
+                "Failed files list: %s",
+                failed_files
+            )
+
+        logger.info("=" * 50)
+
+        complete_pipeline_run(
+            pipeline_run_id=pipeline_run_id,
+            total_files=total_files,
+            successful_files=successful_count,
+            failed_files=failed_count,
+            execution_time=execution_time,
+            status=status
+        )
+
+    except Exception as error:
+
+        execution_time = time.time() - start_time
+
+        logger.exception(
+            "Pipeline failed | run_id=%s | reason=%s",
+            pipeline_run_id,
+            error
+        )
+
+        if pipeline_run_id is not None:
+
+            try:
+                complete_pipeline_run(
+                    pipeline_run_id=pipeline_run_id,
+                    total_files=len(json_files),
+                    successful_files=len(successful_files),
+                    failed_files=len(failed_files),
+                    execution_time=execution_time,
+                    status="FAILED"
+                )
+
+            except Exception as finalize_error:
+
+                logger.exception(
+                    "Failed to finalize pipeline run | run_id=%s | reason=%s",
+                    pipeline_run_id,
+                    finalize_error
+                )
+
+        raise
 
 if __name__ == "__main__":
     from pathlib import Path
