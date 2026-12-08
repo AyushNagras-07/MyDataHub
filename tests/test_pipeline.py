@@ -301,3 +301,45 @@ def test_run_pipeline_finalizes_failed_run_on_exception(
     assert finalized["successful_files"] == 0
     assert finalized["failed_files"] == 0
     assert finalized["execution_time"] >= 0
+
+
+def test_run_pipeline_handles_destination_filename_collision(tmp_path, monkeypatch):
+    raw_folder = tmp_path / "raw"
+    processed_folder = tmp_path / "processed"
+    failed_folder = tmp_path / "failed"
+
+    raw_folder.mkdir()
+    processed_folder.mkdir()
+    failed_folder.mkdir()
+
+    (processed_folder / "2026-09-01.json").write_text('{"existing": true}')
+    test_file = raw_folder / "2026-09-01.json"
+    test_file.write_text('{"log_date": "2026-09-01"}')
+
+    monkeypatch.setattr(pipeline, "RAW_FOLDER", raw_folder)
+    monkeypatch.setattr(pipeline, "PROCESSED_FOLDER", processed_folder)
+    monkeypatch.setattr(pipeline, "FAILED_FOLDER", failed_folder)
+    monkeypatch.setattr(pipeline, "create_pipeline_run", lambda: 1)
+    monkeypatch.setattr(pipeline, "complete_pipeline_run", lambda **kwargs: None)
+    monkeypatch.setattr(pipeline, "process_file", lambda file_path, pipeline_run_id: True)
+
+    pipeline.run_pipeline()
+
+    assert not test_file.exists()
+    archived_files = sorted(p.name for p in processed_folder.iterdir())
+    assert len(archived_files) == 2
+    assert "2026-09-01.json" in archived_files
+
+
+def test_process_file_continues_when_audit_db_error_recording_fails(tmp_path, monkeypatch):
+    bad_file = tmp_path / "bad.json"
+    bad_file.write_text("{not valid json")
+
+    def failing_record_error(**kwargs):
+        raise RuntimeError("audit DB unreachable")
+
+    monkeypatch.setattr(pipeline, "record_pipeline_error", failing_record_error)
+
+    result = process_file(bad_file, pipeline_run_id=1)
+
+    assert result is False

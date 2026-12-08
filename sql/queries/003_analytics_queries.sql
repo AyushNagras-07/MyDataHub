@@ -233,7 +233,20 @@ where
 
 --checking how mood is decided 
 
-select p.mood , p.wake_up_time , o.hours_worked , l.project_progress , f.lunch,f.dinner from --complete this its big join
+select
+    d.log_date,
+    p.mood,
+    p.wake_up_time,
+    o.hours_worked,
+    l.project_progress,
+    f.lunch,
+    f.dinner
+from daily_logs d
+left join personal_logs p on d.id = p.daily_log_id
+left join office_logs o on d.id = o.daily_log_id
+left join learning_logs l on d.id = l.daily_log_id
+left join food_logs f on d.id = f.daily_log_id
+order by d.log_date;
 
 --more study improve mood ??
 

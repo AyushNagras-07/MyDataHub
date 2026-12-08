@@ -17,7 +17,7 @@ services:
       - ./init:/docker-entrypoint-initdb.d
 
     healthcheck:
-      test: ["CMD-SHELL", "psql -U postgres -d mydatahub -tAc \"SELECT 1 FROM docker_init_complete LIMIT 1\" | grep -q 1"]
+      test: ["CMD-SHELL", "psql -U $$POSTGRES_USER -d $$POSTGRES_DB -tAc \"SELECT 1 FROM docker_init_complete LIMIT 1\" | grep -q 1"]
       interval: 5s
       timeout: 5s
       retries: 10

@@ -137,7 +137,7 @@ Every pipeline failure is caught and classified before the file is routed to `et
 
 Validation is hand-written business-rule checking, not schema/JSON-Schema validation — see [etl/validation/README.md](./etl/validation/README.md) for the full rule table. It runs once per file, before transformation, and only checks fields that are present in the input (`log_date` is the only field required to exist). It collects **all** violations into a single list rather than stopping at the first one.
 
-Worth knowing: a couple of application-level thresholds don't exactly match the database's `CHECK` constraints (e.g. `food.tea_coffee_count` is capped at 50 in validation but 20 in the `chk_tea_coffee_count` constraint). Data that passes application validation could still be rejected by the database — see [etl/validation/README.md](./etl/validation/README.md) for the full comparison.
+All numeric thresholds align with the database `CHECK` constraints, except `habits.reading_pages`, which caps at `10000` in validation while `chk_reading_pages` checks `>= 0` (bounded by `SMALLINT`). See [etl/validation/README.md](./etl/validation/README.md) for the full comparison.
 
 ## Pipeline Monitoring
 
@@ -145,11 +145,11 @@ Every call to `run_pipeline()` creates one `pipeline_runs` row (`RUNNING` → `S
 
 ## Testing
 
-The suite currently has **24 tests** across unit and integration layers (last recorded run: all 24 passing).
+The suite currently has **45 tests** (39 unit tests and 6 integration tests).
 
 | Layer | Files | What it exercises |
 |---|---|---|
-| Unit | `tests/test_validation.py`, `test_transformation.py`, `test_retry.py`, `test_loader.py`, `test_pipeline.py` | Validation rules, transformation shape, retry/backoff behavior, loader SQL parameters (mocked cursor), pipeline orchestration (mocked stages, real temp-folder file moves) |
+| Unit | `tests/test_validation.py`, `test_transformation.py`, `test_retry.py`, `test_file_handler.py`, `test_loader.py`, `test_pipeline.py` | Validation rules, transformation shape, retry/backoff behavior, file collision handling, loader SQL parameters (mocked cursor), pipeline orchestration (mocked stages, real temp-folder file moves) |
 | Integration | `tests/integration/test_postgres_loader.py`, `test_pipeline_run_loader.py` | Real inserts/upserts against a live Postgres test database, including a rollback-on-CHECK-violation test |
 
 Integration tests connect to a **separate test database**, configured through `.env.test` (loaded explicitly by `tests/integration/conftest.py`), so they never touch the database used by `.env`. Details and commands in [tests/README.md](./tests/README.md).
@@ -286,27 +286,27 @@ See [tests/README.md](./tests/README.md) for what each layer needs and how they 
 | Pipeline run & error audit tables | ✅ Implemented |
 | SQL views (daily / weekly / monthly summary) | ✅ Implemented |
 | Pipeline monitoring queries | ✅ Implemented |
-| Unit + integration tests (24 tests) | ✅ Implemented |
-| Personal analytics queries (`sql/queries/003_analytics_queries.sql`) | ⚠️ Partially implemented — several queries are exploratory or reference columns that don't exist in the current schema (see [sql/queries/README.md](./sql/queries/README.md)) |
-| Seed data (`sql/seeds/sample_data.sql`) | ⏳ Placeholder file, empty |
+| Unit + integration tests (45 tests) | ✅ Implemented |
+| Personal analytics queries (`sql/queries/003_analytics_queries.sql`) | ✅ Implemented |
+| Seed data (`sql/seeds/sample_data.sql`) | ✅ Implemented (initial user seed) |
 | Additional query placeholders (`001_validation_queries.sql`, `002_constraint_tests.sql`) | ⏳ Placeholder files, empty |
 | `.env.example` | ⏳ Referenced in `.gitignore`, not present in the repository |
 | Web backend (FastAPI or otherwise) | ❌ Not implemented — no `backend/` code is tracked in git |
 | Frontend (React or otherwise) | ❌ Not implemented |
-| Containerization / Docker | ❌ Not implemented |
-| Scheduling / orchestration (cron, Airflow, etc.) | ❌ Not implemented — the pipeline is run manually |
-| AI-generated insights | ❌ Not implemented |
+| Containerization / Docker (`docker/`) | ✅ Implemented (`postgres:16` + `etl` service) |
+| Scheduling / orchestration (Airflow) | ❌ Not implemented — planned in Phase 6 |
+| Cloud Lakehouse (Azure ADLS Gen2 + Databricks Free Edition) | ❌ Not implemented — planned in Phases 3–5 |
+| AI-generated insights | ❌ Not implemented — planned in Phase 7 |
 
 ## Future Roadmap
 
 The following are stated goals or working-tree scaffolding, **not implemented**:
 
 - A web backend and frontend (the working tree contains empty, git-untracked `backend/` and `frontend/` directories; `backend/app/` has empty `models/`, `schemas/`, `services/`, `api/`, `core/`, and `db/` subfolders — consistent with a planned FastAPI-style layout, but currently no files exist in any of them).
-- Containerized local development (`docker/` exists but is empty).
-- Infrastructure-as-code and deployment automation (`infrastructure/` exists but is empty).
-- Automated pipeline scheduling (currently run manually via `python -m etl.pipeline`).
-- AI-driven insights on top of the analytics layer.
-- A populated `sql/seeds/sample_data.sql` and filled-in `sql/queries/001_validation_queries.sql` / `002_constraint_tests.sql`.
+- Azure ADLS Gen2 cloud storage + Databricks Free Edition Delta Lake Medallion lakehouse (`infrastructure/` exists for future IaC).
+- Automated pipeline scheduling with Apache Airflow in Docker Compose.
+- Grounded, read-only AI analytics on curated Gold datasets.
+- Filled-in `sql/queries/001_validation_queries.sql` and `002_constraint_tests.sql`.
 
 ## Author
 

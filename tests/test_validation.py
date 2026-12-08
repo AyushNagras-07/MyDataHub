@@ -126,3 +126,62 @@ def test_valid_date():
 
     assert valid is True
     assert errors == []
+
+
+def test_boolean_rejected_for_numeric_fields():
+    data = {
+        "log_date": "2026-09-27",
+        "personal": {"mood": True},
+        "office": {"hours_worked": False},
+        "habits": {"pushups": True},
+    }
+
+    valid, errors = validate_daily_data(data)
+
+    assert valid is False
+    assert len(errors) == 3
+
+
+def test_non_dict_input_and_null_sections():
+    valid_list, errors_list = validate_daily_data(["not", "an", "object"])
+    assert valid_list is False
+    assert errors_list == ["Input data must be a JSON object"]
+
+    valid_nulls, errors_nulls = validate_daily_data({
+        "log_date": "2026-09-27",
+        "personal": None,
+        "habits": None,
+    })
+    assert valid_nulls is True
+    assert errors_nulls == []
+
+
+def test_invalid_section_type_rejected():
+    valid, errors = validate_daily_data({
+        "log_date": "2026-09-27",
+        "personal": ["unexpected"],
+    })
+
+    assert valid is False
+    assert any("personal must be a JSON object" in e for e in errors)
+
+
+def test_invalid_time_format_and_non_integer_counts():
+    valid, errors = validate_daily_data({
+        "log_date": "2026-09-27",
+        "personal": {"wake_up_time": "25:99", "mood": 3.5},
+        "food": {"tea_coffee_count": 2.5},
+    })
+
+    assert valid is False
+    assert len(errors) == 3
+
+
+def test_invalid_habit_boolean_rejected():
+    valid, errors = validate_daily_data({
+        "log_date": "2026-09-27",
+        "habits": {"bath_taken": None, "exercise_done": "yes"},
+    })
+
+    assert valid is False
+    assert len(errors) == 2
