@@ -1,69 +1,186 @@
-from etl.extract import daily_input
+import math
 import re
+from datetime import datetime
+
+DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+TIME_FORMATS = ("%H:%M", "%H:%M:%S")
+SECTION_KEYS = ("personal", "office", "learning", "finance", "food", "habits")
 
 
-def _is_number(n):
-    return isinstance(n, (int, float))
+def _is_number(value):
+    """Return True for finite int/float values, explicitly excluding booleans."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _is_int(value):
+    """Return True for integer values, explicitly excluding booleans."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_valid_time(value):
+    """Return True if value is a valid HH:MM or HH:MM:SS string."""
+    if not isinstance(value, str):
+        return False
+    for fmt in TIME_FORMATS:
+        try:
+            datetime.strptime(value, fmt)
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+def _extract_sections(data, errors):
+    """Validate section types and return normalized dicts for present sections."""
+    sections = {}
+    for key in SECTION_KEYS:
+        raw = data.get(key)
+        if raw is None:
+            sections[key] = {}
+        elif isinstance(raw, dict):
+            sections[key] = raw
+        else:
+            errors.append(f"{key} must be a JSON object")
+            sections[key] = {}
+    return sections
+
+
+def _validate_numeric(
+    section,
+    field_path,
+    key,
+    errors,
+    *,
+    min_value=None,
+    max_value=None,
+    integer_only=False,
+    custom_message=None,
+):
+    """Validate an optional numeric or integer field against inclusive bounds."""
+    value = section.get(key)
+    if value is None:
+        return
+
+    type_ok = _is_int(value) if integer_only else _is_number(value)
+    below_min = min_value is not None and type_ok and value < min_value
+    above_max = max_value is not None and type_ok and value > max_value
+
+    if not type_ok or below_min or above_max:
+        if custom_message:
+            errors.append(custom_message.format(value=value))
+        elif min_value is not None and max_value is not None:
+            errors.append(
+                f"{field_path} must be between {min_value} and {max_value}, got {value}"
+            )
+        elif min_value is not None:
+            errors.append(f"{field_path} cannot be less than {min_value}, got {value}")
+        else:
+            errors.append(f"{field_path} is invalid, got {value}")
 
 
 def validate_daily_data(data):
+    """Validate parsed daily log payload and return (is_valid, errors)."""
+    if not isinstance(data, dict):
+        return False, ["Input data must be a JSON object"]
+
     errors = []
 
     log_date = data.get("log_date")
+    if log_date is None:
+        errors.append("log_date is required")
+    elif not isinstance(log_date, str) or not DATE_PATTERN.fullmatch(log_date):
+        errors.append(
+            f"log_date must be a valid date in YYYY-MM-DD format, got {log_date}"
+        )
+    else:
+        try:
+            datetime.strptime(log_date, "%Y-%m-%d")
+        except ValueError:
+            errors.append(
+                f"log_date must be a valid date in YYYY-MM-DD format, got {log_date}"
+            )
 
-    if log_date is None or not re.match(r"^\d{4}-\d{2}-\d{2}$", log_date):
-        errors.append("not proper date format it should be yyyy-mm-dd")
+    sections = _extract_sections(data, errors)
+    personal = sections["personal"]
+    office = sections["office"]
+    learning = sections["learning"]
+    finance = sections["finance"]
+    food = sections["food"]
+    habits = sections["habits"]
 
-    # personal.mood: 1-5 (scale)
-    mood = data.get("personal", {}).get("mood")
-    if mood is not None:
-        if not _is_number(mood) or not 1 <= mood <= 5:
-            errors.append(f"personal.mood must be between 1 and 5, got {mood}")
+    # personal
+    for time_key in ("wake_up_time", "sleep_time"):
+        time_val = personal.get(time_key)
+        if time_val is not None and not _is_valid_time(time_val):
+            errors.append(
+                f"personal.{time_key} must be in HH:MM or HH:MM:SS format, got {time_val}"
+            )
 
-    # office.hours_worked: 0-24
-    hours_worked = data.get("office", {}).get("hours_worked")
-    if hours_worked is not None:
-        if not _is_number(hours_worked) or not 0 <= hours_worked <= 24:
-            errors.append(f"office.hours_worked must be between 0 and 24, got {hours_worked}")
+    _validate_numeric(
+        personal, "personal.mood", "mood", errors, min_value=1, max_value=5, integer_only=True
+    )
 
-    # learning.study_hours: non-negative and realistic (<=24)
-    study_hours = data.get("learning", {}).get("study_hours")
-    if study_hours is not None:
-        if not _is_number(study_hours) or not 0 <= study_hours <= 24:
-            errors.append(f"learning.study_hours must be between 0 and 24, got {study_hours}")
+    # office
+    _validate_numeric(
+        office, "office.hours_worked", "hours_worked", errors, min_value=0, max_value=24
+    )
+
+    # learning
+    _validate_numeric(
+        learning, "learning.study_hours", "study_hours", errors, min_value=0, max_value=24
+    )
 
     # finance
-    daily_expense = data.get("finance", {}).get("daily_expense")
-    if daily_expense is not None:
-        if not _is_number(daily_expense) or daily_expense < 0:
-            errors.append(f"finance.daily_expense cannot be negative, got {daily_expense}")
-
-    income_received = data.get("finance", {}).get("income_received")
-    if income_received is not None:
-        if not _is_number(income_received) or income_received < 0:
-            errors.append(f"money can't receive negative money sorry - {income_received}")
+    _validate_numeric(
+        finance,
+        "finance.daily_expense",
+        "daily_expense",
+        errors,
+        min_value=0,
+        custom_message="finance.daily_expense cannot be negative, got {value}",
+    )
+    _validate_numeric(
+        finance,
+        "finance.income_received",
+        "income_received",
+        errors,
+        min_value=0,
+        custom_message="finance.income_received cannot be negative, got {value}",
+    )
 
     # food
-    tea_coffee_count = data.get("food", {}).get("tea_coffee_count")
-    if tea_coffee_count is not None:
-        if not _is_number(tea_coffee_count) or tea_coffee_count < 0 or tea_coffee_count > 50:
-            errors.append(f"food.tea_coffee_count must be between 0 and 50, got {tea_coffee_count}")
+    _validate_numeric(
+        food,
+        "food.tea_coffee_count",
+        "tea_coffee_count",
+        errors,
+        min_value=0,
+        max_value=20,
+        integer_only=True,
+    )
 
     # habits
-    pushups = data.get("habits", {}).get("pushups")
-    if pushups is not None:
-        if not _is_number(pushups) or pushups < 0 or pushups > 1000:
-            errors.append(f"habits.pushups must be between 0 and 1000, got {pushups}")
+    for bool_key in ("bath_taken", "hair_washed", "hair_oil_applied", "exercise_done"):
+        if bool_key in habits and not isinstance(habits[bool_key], bool):
+            errors.append(
+                f"habits.{bool_key} must be a boolean, got {habits[bool_key]}"
+            )
 
-    reading_pages = data.get("habits", {}).get("reading_pages")
-    if reading_pages is not None:
-        if not _is_number(reading_pages) or reading_pages < 0 or reading_pages > 10000:
-            errors.append(f"You can not read that much pages in one day - {reading_pages}")
+    _validate_numeric(
+        habits, "habits.pushups", "pushups", errors, min_value=0, max_value=1000, integer_only=True
+    )
+    _validate_numeric(
+        habits,
+        "habits.reading_pages",
+        "reading_pages",
+        errors,
+        min_value=0,
+        max_value=10000,
+        integer_only=True,
+    )
 
     return len(errors) == 0, errors
-
-
-# if __name__ == "__main__":
-#     file_path = "/home/ayush/MyDataHub/etl/data/raw/2026-08-13.json"
-#     result = validate_daily_data(file_path)
-#     print("Validation passed" if result else "Validation failed")

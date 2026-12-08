@@ -121,3 +121,44 @@ def test_load_daily_data_rolls_back_on_failure():
             pass
 
     connection.rollback.assert_called_once()
+
+
+def test_load_daily_data_skips_empty_sections():
+    connection = MagicMock()
+    cursor = connection.cursor.return_value
+    cursor.fetchone.return_value = (101,)
+
+    data = {
+        "log_date": "2026-08-26",
+        "personal": {"mood": 4},
+        "office": {},
+        "learning": {},
+        "finance": {},
+        "food": {},
+        "habits": {},
+    }
+
+    with patch("etl.load.postgres_loader.get_connection", return_value=connection):
+        load_daily_data(data, user_id=1)
+
+    # Only daily_logs + personal_logs should be executed
+    assert cursor.execute.call_count == 2
+    connection.commit.assert_called_once()
+
+
+def test_load_habit_log_handles_none_booleans():
+    from etl.load.postgres_loader import load_habit_log
+
+    cursor = MagicMock()
+    data = {
+        "habits": {
+            "bath_taken": None,
+            "hair_washed": True,
+            "pushups": 25,
+        }
+    }
+
+    load_habit_log(cursor, daily_log_id=10, data=data)
+
+    _, parameters = cursor.execute.call_args.args
+    assert parameters == (10, False, True, False, False, 25, None)

@@ -5,14 +5,14 @@
 --Which weekday has the highest mood?
 
 select 
-    to_char(d.created_at, 'day') as weekday_name,
+    to_char(d.log_date, 'day') as weekday_name,
     avg(p.mood) as average_mood
 from 
     personal_logs as p
 join 
     daily_logs as d on p.daily_log_id = d.id
 group by 
-    to_char(d.created_at, 'day')
+    to_char(d.log_date, 'day')
 order by 
     average_mood desc
 limit 1;
@@ -25,23 +25,25 @@ limit 1;
 
 select 
     sum(hours_worked) as total_hours 
-from 
-    office_logs 
+from office_logs o
+join daily_logs d
+    on o.daily_log_id = d.id
 where 
-    log_date >= date_trunc('month', current_date)
-    and log_date < date_trunc('month', current_date) + interval '1 month';
+    d.log_date >= date_trunc('month', current_date)
+    and d.log_date < date_trunc('month', current_date) + interval '1 month';
 
 
 --Number of Days with >8 Working Hours This Month
 
 select 
     count(*) as long_days_count 
-from 
-    office_logs 
+from office_logs o
+join daily_logs d
+    on o.daily_log_id = d.id
 where 
     hours_worked > 8
-    and log_date >= date_trunc('month', current_date)
-    and log_date < date_trunc('month', current_date) + interval '1 month';
+    and d.log_date >= date_trunc('month', current_date)
+    and d.log_date < date_trunc('month', current_date) + interval '1 month';
 
 -- ======================================================
 -- LEARNING ANALYTICS
@@ -66,7 +68,7 @@ select date_trunc('month', d.log_date) , sum(f.daily_expense) as montly_spend, s
 --Highest Spending Day
 
 select 
-    d.created_at as highest_spending_day,
+    d.log_date as highest_spending_day,
     f.daily_expense as max_spend
 from 
     finance_logs as f
@@ -83,16 +85,16 @@ limit 1;
 --Tea Per Week
 
 select 
-    to_char(d.created_at, 'yyyy-iw') as financial_week,
+    to_char(d.log_date, 'yyyy-iw') as calendar_week,
     sum(f.tea_coffee_count) as total_tea
 from 
     food_logs as f
 join 
     daily_logs as d on f.daily_log_id = d.id
 group by 
-    to_char(d.created_at, 'yyyy-iw')
+    to_char(d.log_date, 'yyyy-iw')
 order by 
-    financial_week desc;
+    calendar_week desc;
 
 
 --Breakfast Skipped Count
@@ -144,16 +146,45 @@ from
 -- ======================================================
 
 -- weekly habits
-select date_trunc('week', log_date) , count(h.hair_washed) , count(h.exercise_done) , count(h.hair_oil_applied),count(h.bath_taken) from habit_logs as h join daily_logs as d on h.daily_log_id = d.id
+-- Weekly Habits
+
+select 
+    date_trunc('week', d.log_date)::date as week_start,
+
+    count(*) filter (
+        where h.hair_washed = true
+    ) as hair_washed_days,
+
+    count(*) filter (
+        where h.exercise_done = true
+    ) as exercise_days,
+
+    count(*) filter (
+        where h.hair_oil_applied = true
+    ) as hair_oil_days,
+
+    count(*) filter (
+        where h.bath_taken = true
+    ) as bath_days
+
+from habit_logs as h
+join daily_logs as d
+    on h.daily_log_id = d.id
+
+group by 
+    date_trunc('week', d.log_date)
+
+order by 
+    week_start desc;
 
 --Current Bath Streak
 
 with ordered_logs as (
     select 
-        d.created_at::date as log_date,
+        d.log_date::date as log_date,
         bath_taken,
-        row_number() over (order by d.created_at::date) - 
-        row_number() over (partition by bath_taken order by d.created_at::date) as group_id
+        row_number() over (order by d.log_date::date) - 
+        row_number() over (partition by bath_taken order by d.log_date::date) as group_id
     from habit_logs h
     join daily_logs d on h.daily_log_id = d.id
 ),
@@ -174,7 +205,7 @@ limit 1;
 --Pushup Trend (Weekly Progress)
 
 select 
-    to_char(d.created_at, 'yyyy-iw') as financial_week,
+    to_char(d.log_date, 'yyyy-iw') as calendar_week,
     sum(h.pushups) as total_pushups,
     round(avg(h.pushups), 1) as avg_pushups_per_day
 from 
@@ -182,9 +213,9 @@ from
 join 
     daily_logs d on h.daily_log_id = d.id
 group by 
-    to_char(d.created_at, 'yyyy-iw')
+    to_char(d.log_date, 'yyyy-iw')
 order by 
-    financial_week desc;
+    calendar_week desc;
 
 
 --Total Days Without Exercise
@@ -202,7 +233,20 @@ where
 
 --checking how mood is decided 
 
-select p.mood , p.wake_up_time , o.hours_worked , l.project_progress , f.lunch,f.dinner from --complete this its big join
+select
+    d.log_date,
+    p.mood,
+    p.wake_up_time,
+    o.hours_worked,
+    l.project_progress,
+    f.lunch,
+    f.dinner
+from daily_logs d
+left join personal_logs p on d.id = p.daily_log_id
+left join office_logs o on d.id = o.daily_log_id
+left join learning_logs l on d.id = l.daily_log_id
+left join food_logs f on d.id = f.daily_log_id
+order by d.log_date;
 
 --more study improve mood ??
 
@@ -225,7 +269,7 @@ group by
 
 select 
     case 
-        when o.working_hours > 8 then 'high workload (>8h)'
+        when o.hours_worked > 8 then 'high workload (>8h)'
         else 'normal workload (<=8h)'
     end as workload_level,
     count(*) as total_days,
@@ -236,7 +280,7 @@ join
     learning_logs s on o.daily_log_id = s.daily_log_id
 group by 
     case 
-        when o.working_hours > 8 then 'high workload (>8h)'
+        when o.hours_worked > 8 then 'high workload (>8h)'
         else 'normal workload (<=8h)'
     end;
 
@@ -254,6 +298,6 @@ join
     food_logs f on o.daily_log_id = f.daily_log_id
 group by 
     case 
-        when o.working_hours > 8 then 'overtime day (>8h)'
+        when o.hours_worked > 8 then 'overtime day (>8h)'
         else 'normal day (<=8h)'
     end;

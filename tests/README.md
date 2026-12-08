@@ -1,20 +1,21 @@
 # Tests
 
-24 tests total, split between fast unit tests (no database) and integration tests (a real Postgres test database). Last recorded run: 24 passed.
+45 tests total, split between fast unit tests (no database) and integration tests (a real Postgres test database).
 
 ## Layout
 
 ```
 tests/
-├── test_validation.py       # 4 tests  — validation rule behavior
-├── test_transformation.py   # 2 tests  — transform_daily_data() shape
-├── test_retry.py             # 3 tests  — retry_operation() success/backoff/exhaustion
-├── test_loader.py             # 5 tests  — postgres_loader functions with a mocked cursor/connection
-├── test_pipeline.py           # 4 tests  — process_file()/run_pipeline() with mocked stages + real temp folders
+├── test_validation.py       # 12 tests — validation rule behavior & edge-case type checks
+├── test_transformation.py   # 4 tests  — transform_daily_data() shape & null normalization
+├── test_retry.py            # 5 tests  — retry_operation() success/backoff/exhaustion/filtering
+├── test_file_handler.py     # 4 tests  — move_file() and move_file_unique() collision handling
+├── test_loader.py           # 7 tests  — postgres_loader functions with a mocked cursor/connection
+├── test_pipeline.py         # 7 tests  — process_file()/run_pipeline() with mocked stages + real temp folders
 └── integration/
     ├── conftest.py                    # db_connection fixture, loads .env.test
-    ├── test_postgres_loader.py         # 4 tests  — real inserts/upserts/rollback against Postgres
-    └── test_pipeline_run_loader.py     # 2 tests  — real pipeline_runs inserts/updates against Postgres
+    ├── test_postgres_loader.py        # 4 tests  — real inserts/upserts/rollback against Postgres
+    └── test_pipeline_run_loader.py    # 2 tests  — real pipeline_runs inserts/updates against Postgres
 ```
 
 ## Unit Tests

@@ -34,3 +34,18 @@ def test_transformation_preserves_sections():
     assert "finance" in result
     assert "food" in result
     assert "habits" in result
+
+
+def test_transformation_normalizes_null_sections_and_missing_log_date():
+    result = transform_daily_data({"personal": None, "habits": None})
+
+    assert result["log_date"] is None
+    assert result["personal"] == {}
+    assert result["habits"] == {}
+
+
+def test_transformation_rejects_non_dict_section():
+    import pytest
+
+    with pytest.raises(TypeError):
+        transform_daily_data({"log_date": "2026-09-27", "office": ["bad"]})

@@ -1,27 +1,23 @@
-import psycopg2
-from pathlib import Path
-import os
-from dotenv import load_dotenv
 import logging
+import os
+import psycopg2
+
 logger = logging.getLogger(__name__)
 
-root_dir = Path(__file__).resolve().parent.parent.parent
-env_path = root_dir / '.env'
-
-load_dotenv(dotenv_path=env_path)
 
 def get_connection():
+    """Open and return a PostgreSQL connection from environment variables."""
     return psycopg2.connect(
         host=os.getenv("DB_HOST", "localhost"),
         port=int(os.getenv("DB_PORT", 5432)),
         database=os.getenv("DB_NAME"),
         user=os.getenv("DB_USER"),
-        password=os.getenv("DB_PASSWORD")
+        password=os.getenv("DB_PASSWORD"),
     )
 
-#daily
-def load_daily_log(cursor, data, user_id):
 
+def load_daily_log(cursor, data, user_id):
+    """Upsert parent daily_logs row for (user_id, log_date) and return its id."""
     cursor.execute(
         """
         INSERT INTO daily_logs
@@ -39,18 +35,17 @@ def load_daily_log(cursor, data, user_id):
         """,
         (
             user_id,
-            data["log_date"]
-        )
+            data["log_date"],
+        ),
     )
 
     daily_log_id = cursor.fetchone()[0]
-
     return daily_log_id
 
-#personal
-def load_personal_log(cursor, daily_log_id, data):
 
-    personal = data.get("personal", {})
+def load_personal_log(cursor, daily_log_id, data):
+    """Upsert personal_logs for the given daily_log_id."""
+    personal = data.get("personal") or {}
 
     cursor.execute(
         """
@@ -76,14 +71,14 @@ def load_personal_log(cursor, daily_log_id, data):
             personal.get("wake_up_time"),
             personal.get("sleep_time"),
             personal.get("mood"),
-            personal.get("special_note")
-        )
+            personal.get("special_note"),
+        ),
     )
 
-#office
-def load_office_log(cursor, daily_log_id, data):
 
-    office = data.get("office", {})
+def load_office_log(cursor, daily_log_id, data):
+    """Upsert office_logs for the given daily_log_id."""
+    office = data.get("office") or {}
 
     cursor.execute(
         """
@@ -106,14 +101,14 @@ def load_office_log(cursor, daily_log_id, data):
             daily_log_id,
             office.get("hours_worked"),
             office.get("main_work_completed"),
-            office.get("office_learnings")
-        )
+            office.get("office_learnings"),
+        ),
     )
 
-#learning
-def load_learning_log(cursor, daily_log_id, data):
 
-    learning = data.get("learning", {})
+def load_learning_log(cursor, daily_log_id, data):
+    """Upsert learning_logs for the given daily_log_id."""
+    learning = data.get("learning") or {}
 
     cursor.execute(
         """
@@ -136,14 +131,14 @@ def load_learning_log(cursor, daily_log_id, data):
             daily_log_id,
             learning.get("topic_learned"),
             learning.get("study_hours"),
-            learning.get("project_progress")
-        )
+            learning.get("project_progress"),
+        ),
     )
 
-#finance
-def load_finance_log(cursor, daily_log_id, data):
 
-    finance = data.get("finance", {})
+def load_finance_log(cursor, daily_log_id, data):
+    """Upsert finance_logs for the given daily_log_id."""
+    finance = data.get("finance") or {}
 
     cursor.execute(
         """
@@ -163,14 +158,14 @@ def load_finance_log(cursor, daily_log_id, data):
         (
             daily_log_id,
             finance.get("daily_expense"),
-            finance.get("income_received")
-        )
+            finance.get("income_received"),
+        ),
     )
 
-#Food 
-def load_food_log(cursor, daily_log_id, data):
 
-    food = data.get("food", {})
+def load_food_log(cursor, daily_log_id, data):
+    """Upsert food_logs for the given daily_log_id."""
+    food = data.get("food") or {}
 
     cursor.execute(
         """
@@ -196,14 +191,19 @@ def load_food_log(cursor, daily_log_id, data):
             food.get("breakfast"),
             food.get("lunch"),
             food.get("dinner"),
-            food.get("tea_coffee_count")
-        )
+            food.get("tea_coffee_count"),
+        ),
     )
 
-#Habits
-def load_habit_log(cursor, daily_log_id, data):
 
-    habits = data.get("habits", {})
+def _bool_or_default(mapping, key, default=False):
+    value = mapping.get(key)
+    return default if value is None else bool(value)
+
+
+def load_habit_log(cursor, daily_log_id, data):
+    """Upsert habit_logs for the given daily_log_id."""
+    habits = data.get("habits") or {}
 
     cursor.execute(
         """
@@ -230,105 +230,56 @@ def load_habit_log(cursor, daily_log_id, data):
         """,
         (
             daily_log_id,
-            habits.get("bath_taken", False),
-            habits.get("hair_washed", False),
-            habits.get("hair_oil_applied", False),
-            habits.get("exercise_done", False),
+            _bool_or_default(habits, "bath_taken", False),
+            _bool_or_default(habits, "hair_washed", False),
+            _bool_or_default(habits, "hair_oil_applied", False),
+            _bool_or_default(habits, "exercise_done", False),
             habits.get("pushups"),
-            habits.get("reading_pages")
-        )
+            habits.get("reading_pages"),
+        ),
     )
 
 
-#main function
-def load_daily_data(data, user_id):
+TOPIC_LOADERS = (
+    ("personal", "personal_logs", load_personal_log),
+    ("office", "office_logs", load_office_log),
+    ("learning", "learning_logs", load_learning_log),
+    ("finance", "finance_logs", load_finance_log),
+    ("food", "food_logs", load_food_log),
+    ("habits", "habit_logs", load_habit_log),
+)
 
+
+def load_daily_data(data, user_id):
+    """Load daily_logs and all non-empty topic sections inside a single transaction."""
     try:
         connection = get_connection()
-
     except Exception as error:
-
-        logger.error(
-            "LOAD failed | database connection | reason=%s",
-            error
-        )
-
+        logger.error("LOAD failed | database connection | reason=%s", error)
         raise
 
+    cursor = None
+    current_table = "daily_logs"
     try:
         cursor = connection.cursor()
+        daily_log_id = load_daily_log(cursor, data, user_id)
 
-        current_table = "daily_logs"
-        daily_log_id = load_daily_log(
-            cursor,
-            data,
-            user_id
-        )
-
-        current_table = "personal_logs"
-        load_personal_log(
-            cursor,
-            daily_log_id,
-            data
-        )
-
-        current_table = "office_logs"
-        load_office_log(
-            cursor,
-            daily_log_id,
-            data
-        )
-
-        current_table = "learning_log"
-        load_learning_log(
-            cursor,
-            daily_log_id,
-            data
-        )
-
-        current_table = "finance_log"
-        load_finance_log(
-            cursor,
-            daily_log_id,
-            data
-        )
-        current_table = "food_log"
-        load_food_log(
-            cursor,
-            daily_log_id,
-            data
-        )
-        current_table = "habit_log"
-        load_habit_log(
-            cursor,
-            daily_log_id,
-            data
-        )
+        # Skip empty sections so partial daily updates do not overwrite existing topic rows with NULLs.
+        for section_key, table_name, loader_fn in TOPIC_LOADERS:
+            if data.get(section_key):
+                current_table = table_name
+                loader_fn(cursor, daily_log_id, data)
 
         connection.commit()
-
-        logger.info(
-            "Daily data loaded successfully | daily_log_id=%s",
-            daily_log_id
-        )
+        logger.info("Daily data loaded successfully | daily_log_id=%s", daily_log_id)
 
     except Exception as error:
-
         connection.rollback()
-
-        logger.error(
-            "LOAD failed | table=%s | reason=%s",
-            current_table,
-            error
-        )
-
-        logger.error(
-            "Load failed. Transaction rolled back."
-        )
-
+        logger.error("LOAD failed | table=%s | reason=%s", current_table, error)
+        logger.error("Load failed. Transaction rolled back.")
         raise
 
     finally:
-
-        cursor.close()
+        if cursor is not None:
+            cursor.close()
         connection.close()
