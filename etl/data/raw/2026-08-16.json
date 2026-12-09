@@ -1,0 +1,37 @@
+{
+  "log_date": "2026-08-16",
+  "personal": {
+    "wake_up_time": "08:45",
+    "sleep_time": "23:30",
+    "mood": 3,
+    "special_note": "Rest day, felt tired"
+  },
+  "office": {
+    "hours_worked": 0.0,
+    "main_work_completed": "Weekend off",
+    "office_learnings": ""
+  },
+  "learning": {
+    "topic_learned": "Rest day",
+    "study_hours": 0.0,
+    "project_progress": "No coding today"
+  },
+  "finance": {
+    "daily_expense": 120,
+    "income_received": 0
+  },
+  "food": {
+    "breakfast": "Idli Sambar",
+    "lunch": "Veg Thali",
+    "dinner": "Dal Khichdi",
+    "tea_coffee_count": 2
+  },
+  "habits": {
+    "bath_taken": true,
+    "hair_washed": false,
+    "hair_oil_applied": false,
+    "exercise_done": false,
+    "pushups": 0,
+    "reading_pages": 8
+  }
+}

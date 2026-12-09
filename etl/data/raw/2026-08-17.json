@@ -1,0 +1,37 @@
+{
+  "log_date": "2026-08-17",
+  "personal": {
+    "wake_up_time": "07:10",
+    "sleep_time": "23:10",
+    "mood": 4,
+    "special_note": "Back on schedule"
+  },
+  "office": {
+    "hours_worked": 8.5,
+    "main_work_completed": "Fixed database connection retries",
+    "office_learnings": "PostgreSQL transaction isolation"
+  },
+  "learning": {
+    "topic_learned": "SQL Gaps and Islands",
+    "study_hours": 2.5,
+    "project_progress": "Designed Silver DQ checks"
+  },
+  "finance": {
+    "daily_expense": 300,
+    "income_received": 0
+  },
+  "food": {
+    "breakfast": "Oats",
+    "lunch": "Dal Roti",
+    "dinner": "Paneer Bhurji",
+    "tea_coffee_count": 2
+  },
+  "habits": {
+    "bath_taken": true,
+    "hair_washed": true,
+    "hair_oil_applied": false,
+    "exercise_done": true,
+    "pushups": 50,
+    "reading_pages": 18
+  }
+}
