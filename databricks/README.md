@@ -16,3 +16,5 @@ Verified via [scripts/check_databricks_auth.py](../scripts/check_databricks_auth
 | Notebook | Layer | Description |
 |---|---|---|
 | [01_bronze_ingest.py](./notebooks/01_bronze_ingest.py) | Bronze | Reads multi-line JSON from Unity Catalog Volume, adds `_source_file`, `_file_modified_at`, `_ingested_at`, `_batch_id`, skips already-ingested file snapshots via `left_anti` join, and appends to `workspace.mydatahub.bronze_daily_logs` with `mergeSchema=true`. |
+| [02_silver_transform.py](./notebooks/02_silver_transform.py) | Silver + Quarantine | Flattens nested structs with ANSI-safe `try_to_date`/`try_cast`, deduplicates via `row_number()` window, evaluates 11 DQ rules into `_dq_errors`, and idempotently `MERGE`s valid rows into `silver_daily_logs` and invalid rows into `quarantine_daily_logs`. |
+| [03_gold_analytics.py](./notebooks/03_gold_analytics.py) | Gold | Builds `gold_daily_metrics` (net cashflow, 7-day calendar rolling averages, cumulative expense), `gold_weekly_summary`, `gold_monthly_summary`, and `gold_habit_streaks` (calendar-consecutive `DENSE_RANK` + `DATE_SUB` streaks), plus Delta Time Travel verification. |

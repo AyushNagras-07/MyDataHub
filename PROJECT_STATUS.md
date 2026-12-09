@@ -1,8 +1,8 @@
 # MyDataHub — Project Status
 
-**Last Updated:** 2026-12-08
-**Current Branch:** `feature/databricks-foundations`
-**Current Phase:** Phase 3 — Databricks Foundations (PR ready for review)
+**Last Updated:** 2026-12-09
+**Current Branch:** `feature/lakehouse-medallion`
+**Current Phase:** Phase 4 — Lakehouse Medallion Implementation (PR ready for review)
 
 ## Architecture Decisions
 - **Cloud:** Microsoft Azure (Azure for Students, $100 credit) — ADLS Gen2 + Entra ID RBAC + Azure Budgets.
@@ -11,11 +11,13 @@
 - **AI Analytics:** Free-tier LLM + read-only Gold-layer tool/SQL validation.
 
 ## Component Status
-- **Batch ETL (`etl/`):** Hardened and merged to `main` (`a2ae3a2`, PR #7).
+- **Batch ETL (`etl/`):** Hardened and merged to `main` (`a2ae3a2`, PR #7). 5 sample daily JSONs (`2026-08-14` to `2026-08-18`) added in `etl/data/raw/`.
 - **PostgreSQL Schema & Views (`sql/`):** Implemented (10 tables, indexes, 3 summary views, monitoring queries). `001`/`002` query placeholders remain empty.
 - **Docker (`docker/`):** Implemented (`postgres:16` + `etl` service). Daemon currently stopped.
 - **Automated Tests (`tests/`):** 45 tests total (39 unit passing, 6 integration pending Docker Postgres startup).
-- **Databricks / Delta Lake (`databricks/`):** Phase 3 completed on `feature/databricks-foundations`. Free Edition PAT auth (`scripts/check_databricks_auth.py`), Unity Catalog (`workspace.mydatahub`), Volume `raw_landing`, Jobs API, and Serverless Starter Warehouse verified. `01_bronze_ingest.py` executed and verified across initial load, idempotent rerun (`left_anti`), and raw invalid-record ingestion.
+- **Databricks / Delta Lake (`databricks/`):**
+  - Phase 3 (`01_bronze_ingest.py`) merged to `main` (`3c15ef4`, PR #8).
+  - Phase 4 completed and verified end-to-end in Databricks Free Edition (`01_bronze_ingest` → `02_silver_transform` → `03_gold_analytics`): Silver + Quarantine (`MERGE INTO`, Window dedup, 11 DQ checks) and Gold (`gold_daily_metrics`, `gold_weekly_summary`, `gold_monthly_summary`, `gold_habit_streaks`, Time Travel).
 - **Azure (ADLS Gen2 / Entra ID / Budgets):** Not started (`az` CLI not yet installed).
 - **Airflow Orchestration:** Not started.
 - **AI Analytics / FastAPI / React:** Not started (`backend/`, `frontend/` empty scaffolding).
@@ -25,5 +27,5 @@
 2. Azure ADLS Gen2 direct connectivity from Databricks Free Edition will be tested in Phase 5 (fallback bridge via Unity Catalog Volumes / Jobs API is already confirmed viable).
 
 ## Next Milestone
-- Review and merge `feature/databricks-foundations` PR into `main`.
-- Move to Phase 4: Silver layer (DQ validation, Quarantine, Window deduplication, `MERGE INTO`) and Gold analytical Delta tables.
+- Review and merge `feature/lakehouse-medallion` PR into `main`.
+- Move to Phase 5: Azure ADLS Gen2 storage + Entra ID RBAC + Cost Management Budgets.

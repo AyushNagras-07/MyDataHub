@@ -1,0 +1,37 @@
+{
+  "log_date": "2026-08-14",
+  "personal": {
+    "wake_up_time": "07:15",
+    "sleep_time": "23:00",
+    "mood": 5,
+    "special_note": "Strong focus and good energy"
+  },
+  "office": {
+    "hours_worked": 8.0,
+    "main_work_completed": "Built API validation checks",
+    "office_learnings": "SQL indexing basics"
+  },
+  "learning": {
+    "topic_learned": "PySpark DataFrames",
+    "study_hours": 3.0,
+    "project_progress": "Added unit tests for ETL"
+  },
+  "finance": {
+    "daily_expense": 180,
+    "income_received": 0
+  },
+  "food": {
+    "breakfast": "Upma",
+    "lunch": "Rajma Chawal",
+    "dinner": "Roti Sabzi",
+    "tea_coffee_count": 2
+  },
+  "habits": {
+    "bath_taken": true,
+    "hair_washed": true,
+    "hair_oil_applied": false,
+    "exercise_done": true,
+    "pushups": 40,
+    "reading_pages": 15
+  }
+}
