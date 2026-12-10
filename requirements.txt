@@ -2,3 +2,5 @@ psycopg2-binary
 python-dotenv
 pytest
 databricks-sdk
+azure-identity
+azure-storage-file-datalake

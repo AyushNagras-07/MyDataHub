@@ -27,4 +27,12 @@ Three functions, each opening and closing **its own connection** — independent
 
 **Why separate connections/transactions:** if a file's data load fails and rolls back, that rollback must not also erase the fact that it failed. Keeping pipeline-audit writes on their own connections means `pipeline_runs`/`pipeline_errors` always reflect what actually happened, regardless of what the data-loading transaction did.
 
-Each of these three functions also wraps its own `execute` in try/rollback/re-raise/finally-close — so a failure to *record* an error (e.g. the audit database being unreachable) doesn't leave a dangling connection, though it does mean that failure would itself propagate up uncaught (there's no fallback logging path if writing to `pipeline_errors` fails).
+Each of these three functions also wraps its own `execute` in try/rollback/re-raise/finally-close — so a failure to *record* an error (e.g. the audit database being unreachable) doesn't leave a dangling connection, and `pipeline.py`'s `_safe_record_pipeline_error()` catches audit-write failures so the remaining batch can continue.
+
+## `adls_loader.py`
+
+Uploads raw daily JSON files to **Azure Data Lake Storage Gen2** (`mydatahub.dfs.core.windows.net`) using Microsoft Entra ID RBAC (`ClientSecretCredential`). Computes SHA-256 content hashes stored in ADLS file metadata (`sha256`) so repeated runs skip unchanged files, and wraps uploads/downloads in `retry_operation()` for transient Azure SDK errors.
+
+## `adls_databricks_bridge.py`
+
+Bridges ADLS Gen2 (`raw/daily_json/`) to Databricks Free Edition Unity Catalog Volume (`/Volumes/workspace/mydatahub/raw_landing/`) via `databricks-sdk`, skipping files already present unless `overwrite=True`.
