@@ -1,19 +1,21 @@
 # Tests
 
-52 tests total, split between fast unit tests (no database) and integration tests (a real Postgres test database).
+59 tests total, split between fast unit tests (no database) and integration tests (a real Postgres test database).
 
 ## Layout
 
 ```
 tests/
-├── test_validation.py            # 12 tests — validation rule behavior & edge-case type checks
-├── test_transformation.py        # 4 tests  — transform_daily_data() shape & null normalization
-├── test_retry.py                 # 5 tests  — retry_operation() success/backoff/exhaustion/filtering
-├── test_file_handler.py          # 4 tests  — move_file() and move_file_unique() collision handling
-├── test_loader.py                # 7 tests  — postgres_loader functions with a mocked cursor/connection
-├── test_pipeline.py              # 7 tests  — process_file()/run_pipeline() with mocked stages + real temp folders
-├── test_adls_loader.py           # 5 tests  — ADLS Gen2 SHA-256 skip, upload, and transient retry (mocked)
-├── test_adls_databricks_bridge.py# 2 tests  — ADLS -> Databricks Volume sync & missing dir handling (mocked)
+├── test_validation.py             # 12 tests — validation rule behavior & edge-case type checks
+├── test_transformation.py         # 4 tests  — transform_daily_data() shape & null normalization
+├── test_retry.py                  # 5 tests  — retry_operation() success/backoff/exhaustion/filtering
+├── test_file_handler.py           # 4 tests  — move_file() and move_file_unique() collision handling
+├── test_loader.py                 # 7 tests  — postgres_loader functions with a mocked cursor/connection
+├── test_pipeline.py               # 7 tests  — process_file()/run_pipeline() with mocked stages + real temp folders
+├── test_adls_loader.py            # 5 tests  — ADLS Gen2 SHA-256 skip, upload, and transient retry (mocked)
+├── test_adls_databricks_bridge.py # 2 tests  — ADLS -> Databricks Volume sync & missing dir handling (mocked)
+├── test_databricks_job_runner.py  # 5 tests  — Databricks Jobs SDK task chain & run_now_and_wait (mocked)
+├── test_orchestration_tasks.py    # 2 tests  — Airflow orchestration callables & DAG structure checks
 └── integration/
     ├── conftest.py                    # db_connection fixture, loads .env.test
     ├── test_postgres_loader.py        # 4 tests  — real inserts/upserts/rollback against Postgres
