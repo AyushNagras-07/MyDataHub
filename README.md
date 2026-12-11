@@ -145,7 +145,7 @@ Every call to `run_pipeline()` creates one `pipeline_runs` row (`RUNNING` → `S
 
 ## Testing
 
-The suite currently has **52 tests** (46 unit tests and 6 integration tests).
+The suite currently has **59 tests** (53 unit tests and 6 integration tests).
 
 | Layer | Files | What it exercises |
 |---|---|---|
@@ -286,15 +286,15 @@ See [tests/README.md](./tests/README.md) for what each layer needs and how they 
 | Pipeline run & error audit tables | ✅ Implemented |
 | SQL views (daily / weekly / monthly summary) | ✅ Implemented |
 | Pipeline monitoring queries | ✅ Implemented |
-| Unit + integration tests (52 tests) | ✅ Implemented |
+| Unit + integration tests (59 tests) | ✅ Implemented |
 | Personal analytics queries (`sql/queries/003_analytics_queries.sql`) | ✅ Implemented |
 | Seed data (`sql/seeds/sample_data.sql`) | ✅ Implemented (initial user seed) |
 | Additional query placeholders (`001_validation_queries.sql`, `002_constraint_tests.sql`) | ⏳ Placeholder files, empty |
 | `.env.example` | ⏳ Referenced in `.gitignore`, not present in the repository |
 | Web backend (FastAPI or otherwise) | ❌ Not implemented — no `backend/` code is tracked in git |
 | Frontend (React or otherwise) | ❌ Not implemented |
-| Containerization / Docker (`docker/`) | ✅ Implemented (`postgres:16` + `etl` service) |
-| Scheduling / orchestration (Airflow) | ❌ Not implemented — planned in Phase 6 |
+| Containerization / Docker (`docker/`) | ✅ Implemented (`postgres:16`, `etl`, and Airflow `LocalExecutor` compose stack) |
+| Scheduling / orchestration (Airflow) | ✅ Implemented (`airflow/dags/mydatahub_daily_pipeline.py` + Databricks Jobs API) |
 | Cloud Lakehouse (Azure ADLS Gen2 + Databricks Free Edition) | ✅ Implemented (ADLS Gen2 RBAC ingestion + Volume sync bridge + Medallion Delta notebooks) |
 | AI-generated insights | ❌ Not implemented — planned in Phase 7 |
 
@@ -303,9 +303,8 @@ See [tests/README.md](./tests/README.md) for what each layer needs and how they 
 The following are stated goals or working-tree scaffolding, **not implemented**:
 
 - A web backend and frontend (the working tree contains empty, git-untracked `backend/` and `frontend/` directories; `backend/app/` has empty `models/`, `schemas/`, `services/`, `api/`, `core/`, and `db/` subfolders — consistent with a planned FastAPI-style layout, but currently no files exist in any of them).
-- Azure ADLS Gen2 cloud storage + Databricks Free Edition Delta Lake Medallion lakehouse (`infrastructure/` exists for future IaC).
-- Automated pipeline scheduling with Apache Airflow in Docker Compose.
-- Grounded, read-only AI analytics on curated Gold datasets.
+- Infrastructure-as-code (`infrastructure/` exists for future Terraform/Bicep).
+- Grounded, read-only AI analytics on curated Gold datasets (Phase 7).
 - Filled-in `sql/queries/001_validation_queries.sql` and `002_constraint_tests.sql`.
 
 ## Author

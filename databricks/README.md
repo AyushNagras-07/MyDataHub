@@ -8,7 +8,7 @@ Verified via [scripts/check_databricks_auth.py](../scripts/check_databricks_auth
 
 - **Unity Catalog:** Enabled (`workspace.mydatahub` schema + managed Volume `/Volumes/workspace/mydatahub/raw_landing`).
 - **Compute:** Serverless compute for notebooks and `Serverless Starter Warehouse`.
-- **Jobs API:** Accessible via `databricks-sdk` (supports programmatic job triggers from Airflow in Phase 6).
+- **Jobs API:** Accessible via `databricks-sdk` — multi-task Serverless job `mydatahub-medallion-pipeline` (`bronze_ingest` → `silver_transform` → `gold_analytics`) provisioned via [scripts/setup_databricks_job.py](../scripts/setup_databricks_job.py) and triggered via [etl/load/databricks_job_runner.py](../etl/load/databricks_job_runner.py).
 - **Authentication:** Personal Access Token (`DATABRICKS_HOST` + `DATABRICKS_TOKEN` in git-ignored `.env`).
 
 ## Notebooks
