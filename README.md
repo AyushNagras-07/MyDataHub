@@ -13,10 +13,11 @@ MyDataHub was built to apply real-world Data Engineering principles to everyday 
 What is implemented today, end to end:
 
 ```
-JSON files (etl/data/raw/) → Python ETL pipeline → PostgreSQL (OLTP schema) → SQL views & analytics queries
+Local JSON → Python ETL / Docker Postgres (OLTP)
+         └─► Azure ADLS Gen2 → Databricks Volume → Delta Medallion (Bronze/Silver/Gold) → Grounded AI Analytics (ai/)
+                                              ▲
+                         Apache Airflow ──────┘
 ```
-
-There is **no web backend, frontend, or AI layer implemented yet** — see [Current Implementation Status](#current-implementation-status) for what exists on disk versus what is only scaffolding.
 
 ```mermaid
 flowchart LR
@@ -145,7 +146,7 @@ Every call to `run_pipeline()` creates one `pipeline_runs` row (`RUNNING` → `S
 
 ## Testing
 
-The suite currently has **59 tests** (53 unit tests and 6 integration tests).
+The suite currently has **89 tests** (83 unit tests and 6 integration tests).
 
 | Layer | Files | What it exercises |
 |---|---|---|
@@ -286,25 +287,20 @@ See [tests/README.md](./tests/README.md) for what each layer needs and how they 
 | Pipeline run & error audit tables | ✅ Implemented |
 | SQL views (daily / weekly / monthly summary) | ✅ Implemented |
 | Pipeline monitoring queries | ✅ Implemented |
-| Unit + integration tests (59 tests) | ✅ Implemented |
+| Unit + integration tests (89 tests) | ✅ Implemented |
 | Personal analytics queries (`sql/queries/003_analytics_queries.sql`) | ✅ Implemented |
 | Seed data (`sql/seeds/sample_data.sql`) | ✅ Implemented (initial user seed) |
 | Additional query placeholders (`001_validation_queries.sql`, `002_constraint_tests.sql`) | ⏳ Placeholder files, empty |
 | `.env.example` | ⏳ Referenced in `.gitignore`, not present in the repository |
-| Web backend (FastAPI or otherwise) | ❌ Not implemented — no `backend/` code is tracked in git |
-| Frontend (React or otherwise) | ❌ Not implemented |
 | Containerization / Docker (`docker/`) | ✅ Implemented (`postgres:16`, `etl`, and Airflow `LocalExecutor` compose stack) |
 | Scheduling / orchestration (Airflow) | ✅ Implemented (`airflow/dags/mydatahub_daily_pipeline.py` + Databricks Jobs API) |
 | Cloud Lakehouse (Azure ADLS Gen2 + Databricks Free Edition) | ✅ Implemented (ADLS Gen2 RBAC ingestion + Volume sync bridge + Medallion Delta notebooks) |
-| AI-generated insights | ❌ Not implemented — planned in Phase 7 |
+| AI-generated insights (`ai/`) | ✅ Implemented (read-only Gold SQL guard + Databricks SQL Warehouse + Gemini/Groq free tier) |
 
 ## Future Roadmap
 
-The following are stated goals or working-tree scaffolding, **not implemented**:
-
-- A web backend and frontend (the working tree contains empty, git-untracked `backend/` and `frontend/` directories; `backend/app/` has empty `models/`, `schemas/`, `services/`, `api/`, `core/`, and `db/` subfolders — consistent with a planned FastAPI-style layout, but currently no files exist in any of them).
 - Infrastructure-as-code (`infrastructure/` exists for future Terraform/Bicep).
-- Grounded, read-only AI analytics on curated Gold datasets (Phase 7).
+- Phase 8 portfolio polish (`.env.example`, end-to-end recovery runbook, and final architecture diagrams).
 - Filled-in `sql/queries/001_validation_queries.sql` and `002_constraint_tests.sql`.
 
 ## Author
@@ -322,4 +318,6 @@ The following are stated goals or working-tree scaffolding, **not implemented**:
 - [Database Documentation](./sql/README.md)
 - [Schema](./sql/schema/README.md)
 - [Queries](./sql/queries/README.md)
+- [AI Gold Analytics Documentation](./ai/README.md)
+- [Databricks Lakehouse Documentation](./databricks/README.md)
 - [Testing Documentation](./tests/README.md)
