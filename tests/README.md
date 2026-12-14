@@ -1,6 +1,6 @@
 # Tests
 
-59 tests total, split between fast unit tests (no database) and integration tests (a real Postgres test database).
+89 tests total, split between fast unit tests (no database) and integration tests (a real Postgres test database).
 
 ## Layout
 
@@ -16,6 +16,8 @@ tests/
 ├── test_adls_databricks_bridge.py # 2 tests  — ADLS -> Databricks Volume sync & missing dir handling (mocked)
 ├── test_databricks_job_runner.py  # 5 tests  — Databricks Jobs SDK task chain & run_now_and_wait (mocked)
 ├── test_orchestration_tasks.py    # 2 tests  — Airflow orchestration callables & DAG structure checks
+├── test_sql_guard.py              # 23 tests — read-only Gold SQL allowlist, PII & injection blocks
+├── test_ai_analytics.py           # 7 tests  — Databricks Gold client, Gemini 429 retry, & grounded fallback
 └── integration/
     ├── conftest.py                    # db_connection fixture, loads .env.test
     ├── test_postgres_loader.py        # 4 tests  — real inserts/upserts/rollback against Postgres
