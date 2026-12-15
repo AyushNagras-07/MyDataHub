@@ -1,28 +1,29 @@
 # MyDataHub — Project Status
 
-**Last Updated:** 2026-12-14
-**Current Branch:** `feature/ai-gold-analytics`
-**Current Phase:** Phase 7 — Grounded AI-Powered Gold Analytics
+**Last Updated:** 2026-12-15
+**Current Branch:** `feature/portfolio-professionalization`
+**Current Phase:** Phase 8 — Portfolio Professionalization & Completion
 
 ## Architecture Decisions
 - **Cloud:** Microsoft Azure (Azure for Students, $100 credit) — ADLS Gen2 (`mydatahub.dfs.core.windows.net`) + Entra ID RBAC (`sp-mydatahub-etl`, `Storage Blob Data Contributor`) + Azure Cost Budgets.
 - **Lakehouse:** Databricks Free Edition (no paid accounts) + Delta Lake Medallion (Bronze / Silver / Gold) + multi-task Serverless Job (`mydatahub-medallion-pipeline`) + `Serverless Starter Warehouse`.
 - **Orchestration:** Apache Airflow 2.10.4 (`LocalExecutor`) in Docker Compose (`docker/docker-compose.airflow.yml`).
-- **AI Analytics:** Read-only, validated access to curated Gold tables (`ai/`) powered by Google Gemini Free Tier (or Groq) with deterministic fallback. *(Removed unused web `backend/` and `frontend/` scaffolding to stay focused on Data Engineering + AI Analytics.)*
+- **AI Analytics:** Read-only, validated access to curated Gold tables (`ai/`) powered by Google Gemini Free Tier (`gemini-3.5-flash-lite`) or Groq with deterministic fallback.
 
 ## Component Status
-- **Batch ETL (`etl/`):** Hardened and merged (`a2ae3a2`, PR #7). ADLS Gen2 SHA-256 exporter (`adls_loader.py`), Volume bridge (`adls_databricks_bridge.py`), Databricks Job runner (`databricks_job_runner.py`), and Airflow task wrappers (`etl/orchestration/pipeline_tasks.py`).
-- **PostgreSQL Schema & Views (`sql/`):** Implemented (10 tables, indexes, 3 summary views, monitoring queries). `001`/`002` query placeholders remain empty.
-- **Docker (`docker/`):** `docker-compose.yml` (`5433:5432`) and `docker-compose.airflow.yml` + `Dockerfile.airflow`.
-- **Automated Tests (`tests/`):** 89 tests total (83 unit, 6 integration).
-- **Databricks / Delta Lake (`databricks/`):** Bronze (`01_bronze_ingest.py`), Silver + Quarantine (`02_silver_transform.py`), Gold + Time Travel (`03_gold_analytics.py`), plus multi-task Job `mydatahub-medallion-pipeline` (`job_id=511042644734016`).
-- **Azure (ADLS Gen2 / Entra ID / Budgets):** Live `mydatahub-lakehouse` container verified via Entra ID RBAC.
-- **Airflow Orchestration (`airflow/`):** `mydatahub_daily_pipeline` verified live end-to-end and merged to `main` (`f99f15f`, PR #11).
-- **AI Analytics (`ai/`):** Implemented (`sql_guard.py`, `gold_client.py`, `tools.py`, `llm_client.py`, `analytics_service.py`, `ask.py`) + 30 unit tests. Ready for live Databricks Gold + Gemini Free Tier verification.
+- **Batch ETL (`etl/`):** Complete — hardened validation, transactional Postgres upserts, transient DB retries, audit tables (`pipeline_runs`, `pipeline_errors`), file collision fallback, ADLS Gen2 SHA-256 exporter, Volume sync bridge, Databricks job runner, and Airflow task wrappers.
+- **PostgreSQL Schema & Views (`sql/`):** Complete — 10 tables, indexes, 3 summary views, analytics & pipeline monitoring queries (`001_validation_queries.sql` and `002_constraint_tests.sql` remain optional empty placeholders).
+- **Docker (`docker/`):** Complete — `docker-compose.yml` (`5433:5432`) and `docker-compose.airflow.yml` + `Dockerfile.airflow`.
+- **Automated Tests (`tests/`):** 90 tests total (84 unit including E2E pipeline flow, 6 live Postgres integration).
+- **Databricks / Delta Lake (`databricks/`):** Complete — Bronze (`01_bronze_ingest.py`), Silver + Quarantine (`02_silver_transform.py`), Gold + Time Travel (`03_gold_analytics.py`), and automated 3-task Serverless job (`mydatahub-medallion-pipeline`).
+- **Azure (ADLS Gen2 / Entra ID / Budgets):** Complete and verified live via Entra ID RBAC.
+- **Airflow Orchestration (`airflow/`):** Complete and verified live end-to-end across scheduled and manual idempotent reruns.
+- **AI Analytics (`ai/`):** Complete and verified live with Gemini Free Tier + Databricks Gold SQL Warehouse.
+- **Documentation (`README.md`, `docs/RECOVERY_RUNBOOK.md`, `.env.example`):** Complete — unified architecture diagram, secret-free env template, and failure recovery / Delta Time Travel runbook.
 
 ## Active Risks & Blockers
-1. `GEMINI_API_KEY` must be set in `.env` for live Gemini synthesis (without it, deterministic Gold summary fallback operates safely).
+- None blocking production/portfolio readiness.
 
 ## Next Milestone
-- Verify live `python -m ai.ask "..."` against Databricks Gold tables (with `GEMINI_API_KEY` if set, or deterministic fallback).
-- Open and merge `feature/ai-gold-analytics` PR, then finish Phase 8 (final portfolio polish, `.env.example`, recovery runbook, resume bullets).
+- Review and merge `feature/portfolio-professionalization` PR into `main`.
+- Project complete — ready for resume, GitHub portfolio, and Data Engineering interviews.
