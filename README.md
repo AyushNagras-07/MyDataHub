@@ -1,97 +1,95 @@
 # MyDataHub
 
-A personal data platform that applies production-style Data Engineering practices — extraction, validation, transformation, transactional loading, and pipeline observability — to everyday personal data (mood, work, learning, finance, food, and habits).
+A production-style personal Data Engineering platform that collects, validates, transforms, orchestrates, and analyzes everyday personal metrics (mood, work, learning, finance, food, and habits) across an operational **PostgreSQL OLTP** store, **Azure Data Lake Storage Gen2**, a **Databricks Delta Lake Medallion Lakehouse**, **Apache Airflow**, and a **grounded read-only AI analytics layer**.
 
-MyDataHub is not a demo script. It is a small but real batch ETL system with a normalized PostgreSQL schema, stage-aware error handling, retry logic, an audit trail for every pipeline run, and a test suite (unit + integration) that exercises the actual database.
+---
 
-## Mission
-
-MyDataHub was built to apply real-world Data Engineering principles to everyday life: collect personal data as JSON, validate and transform it, load it into a relational database through production-style ETL patterns, and query it for long-term analytics. It doubles as a daily-use tool and as a hands-on playground for Data Engineering fundamentals — transactions, retries, auditability, and schema design.
-
-## Current Architecture
-
-What is implemented today, end to end:
-
-```
-Local JSON → Python ETL / Docker Postgres (OLTP)
-         └─► Azure ADLS Gen2 → Databricks Volume → Delta Medallion (Bronze/Silver/Gold) → Grounded AI Analytics (ai/)
-                                              ▲
-                         Apache Airflow ──────┘
-```
+## End-to-End Architecture
 
 ```mermaid
 flowchart LR
-    A["Raw JSON file<br/>etl/data/raw/*.json"] --> B["Extract<br/>etl/extract/daily_input.py"]
-    B --> C["Validate<br/>etl/validation/daily_validation.py"]
-    C -->|valid| D["Transform<br/>etl/transform/daily_transform.py"]
-    C -->|invalid| F["etl/data/failed/"]
-    D --> E["Load<br/>etl/load/postgres_loader.py<br/>(single transaction, retried on failure)"]
-    E -->|success| P["etl/data/processed/"]
-    E -->|retries exhausted| F
-    E --> DB[("PostgreSQL<br/>OLTP tables")]
-    DB --> V["SQL views<br/>daily / weekly / monthly summary"]
-    DB --> Q["Analytics & pipeline<br/>monitoring queries"]
+    R["Raw Daily JSON<br/>etl/data/raw/*.json"] -->|1. SHA-256 idempotent upload| ADLS["Azure ADLS Gen2<br/>mydatahub-lakehouse/raw/<br/>(Entra ID RBAC)"]
+    R -->|2. Batch ETL + retry| PG[("PostgreSQL OLTP<br/>10 tables + audit")]
+    PG -->|views| V["daily / weekly /<br/>monthly_summary"]
 
-    O["etl/pipeline.py<br/>(orchestrator)"] -. records .-> R[("pipeline_runs")]
-    O -. records .-> ER[("pipeline_errors")]
+    ADLS -->|3. SDK Volume sync| VOL["Databricks Volume<br/>raw_landing/"]
+    VOL --> B["Bronze Delta<br/>01_bronze_ingest"]
+    B --> S["Silver Delta + MERGE INTO<br/>02_silver_transform"]
+    B -->|DQ failures| Q["Quarantine Delta<br/>quarantine_daily_logs"]
+    S --> G["Gold Delta Tables<br/>daily / weekly / monthly / streaks"]
+
+    AF["Apache Airflow<br/>(Docker LocalExecutor)"] -. orchestrates .-> ADLS
+    AF -. orchestrates .-> PG
+    AF -. orchestrates .-> VOL
+    AF -. Jobs API .-> B
+
+    U["Natural-Language Question<br/>python -m ai.ask"] --> GUARD["SQL Guard + Tools<br/>(Gold allowlist, SELECT-only)"]
+    GUARD --> WH["Databricks Serverless<br/>SQL Warehouse"]
+    WH --> G
+    WH --> AI["Gemini Free Tier<br/>(Grounded + Cited)"]
 ```
+
+---
+
+## Core Engineering Highlights
+
+- **Operational OLTP & Auditability (`etl/`, `sql/`):** Vertical-partitioned PostgreSQL schema (`daily_logs` hub + 6 topic tables), single-transaction upserts (`ON CONFLICT`), exponential-backoff retries restricted to transient DB errors, independent `pipeline_runs` / `pipeline_errors` audit transactions, and filename collision protection.
+- **Azure Cloud Storage (`etl/load/adls_loader.py`):** ADLS Gen2 with Hierarchical Namespace (`mydatahub.dfs.core.windows.net`), least-privilege Microsoft Entra ID Service Principal (`Storage Blob Data Contributor`), and SHA-256 metadata checks to skip unchanged files.
+- **Databricks Medallion Lakehouse (`databricks/`):**
+  - **Bronze (`01_bronze_ingest.py`):** Multi-line JSON ingestion from Unity Catalog Volume with `_metadata` lineage, `left_anti` file-snapshot idempotency, and `mergeSchema=true`.
+  - **Silver + Quarantine (`02_silver_transform.py`):** ANSI-safe `try_cast` / `try_to_date`, `row_number()` window deduplication, 11 DQ checks into `_dq_errors`, Quarantine routing, and atomic `MERGE INTO`.
+  - **Gold (`03_gold_analytics.py`):** Calendar-based 7-day rolling windows (`UNIX_DATE`), cumulative cashflow, weekly/monthly rollups, gaps-and-islands habit streaks (`DENSE_RANK` + `DATE_SUB`), and Delta Time Travel (`VERSION AS OF`).
+- **Orchestration (`airflow/`, `docker/`):** Dockerized Apache Airflow (`LocalExecutor` + metadata DB + OLTP Postgres) orchestrating ADLS upload → parallel Postgres ETL & Databricks Volume sync → 3-task Serverless Databricks Job via `databricks-sdk`.
+- **Grounded AI Analytics (`ai/`):** Two-step planner + synthesis powered by Google Gemini Free Tier (`gemini-3.5-flash-lite`) over live Databricks Gold Delta tables, protected by a strict read-only SQL guard (Gold allowlist, `SELECT`-only, PII blocking, `LIMIT <= 100`), retry on `429`/`5xx`, deterministic fallback, and query/row citations.
+
+---
 
 ## Project Structure
 
-```
+```text
 MyDataHub/
 ├── etl/
-│   ├── config/            # settings.py (paths, retry config), logging_config.py
-│   ├── data/
-│   │   ├── raw/           # Pipeline input — JSON files land here
-│   │   ├── processed/     # Files that completed the pipeline successfully
-│   │   └── failed/        # Files that failed extraction, validation, transform, or load
-│   ├── extract/           # JSON file extraction
-│   ├── transform/         # Structural normalization before loading
-│   ├── validation/        # Business-rule validation
-│   ├── load/               # PostgreSQL loading, transactions, pipeline run/error tracking
-│   ├── utils/               # Retry (exponential backoff), file movement
-│   └── pipeline.py          # Orchestrates extract → validate → transform → load per file
+│   ├── config/            # settings.py (paths, USER_ID, retry config), logging_config.py
+│   ├── data/              # raw/, processed/, failed/ JSON lifecycle folders
+│   ├── extract/           # daily_input.py (UTF-8 JSON parsing)
+│   ├── validation/        # daily_validation.py (date, range, type, boolean checks)
+│   ├── transform/         # daily_transform.py (section normalization)
+│   ├── load/              # postgres_loader.py, pipeline_run_loader.py, adls_loader.py,
+│   │                      # adls_databricks_bridge.py, databricks_job_runner.py
+│   ├── orchestration/     # pipeline_tasks.py (Airflow-callable task wrappers)
+│   ├── utils/             # retry.py (exponential backoff), file_handler.py
+│   └── pipeline.py        # Batch ETL orchestrator
 ├── sql/
-│   ├── schema/             # Table definitions, numbered 001–010
-│   ├── indexes/            # Index definitions
-│   ├── views/               # daily_summary, weekly_summary, monthly_summary
-│   ├── queries/             # Analytics queries + pipeline monitoring queries
-│   └── seeds/                # Sample data (currently an empty placeholder file)
-├── tests/
-│   ├── integration/          # Tests that hit a real Postgres test database
-│   └── test_*.py              # Unit tests (mocked cursor/connection)
-├── requirements.txt
-├── .env / .env.test            # Local DB credentials (git-ignored)
-└── README.md
+│   ├── schema/            # 001–010 DDL scripts (personal domain + pipeline audit domain)
+│   ├── indexes/           # 001_indexes.sql
+│   ├── views/             # daily_summary, weekly_summary, monthly_summary
+│   ├── queries/           # Analytics & pipeline monitoring SQL
+│   └── seeds/             # Initial user seed
+├── databricks/
+│   └── notebooks/         # 01_bronze_ingest.py, 02_silver_transform.py, 03_gold_analytics.py
+├── airflow/
+│   └── dags/              # mydatahub_daily_pipeline.py
+├── ai/
+│   ├── sql_guard.py       # Read-only Gold SQL allowlist & injection validator
+│   ├── gold_client.py     # Databricks Serverless SQL Warehouse client
+│   ├── tools.py           # Curated Gold analytical queries & schema reference
+│   ├── llm_client.py      # Gemini / Groq REST client with 429/5xx retries
+│   ├── analytics_service.py # Grounded planner + synthesis + traceability
+│   └── ask.py             # CLI entry point
+├── docker/
+│   ├── Dockerfile & docker-compose.yml            # Standalone Postgres + ETL container
+│   ├── Dockerfile.airflow & docker-compose.airflow.yml # LocalExecutor Airflow stack
+│   └── init/              # Container DB initialization scripts (synced with sql/)
+├── scripts/               # check_databricks_auth.py, check_azure_adls.py, setup_databricks_job.py
+├── docs/                  # RECOVERY_RUNBOOK.md
+├── tests/                 # Unit tests + live PostgreSQL integration tests
+├── .env.example           # Secret-free environment template
+└── requirements.txt
 ```
 
-Only `etl/`, `sql/`, `tests/`, and the root config files are tracked in git and contain code. See [Current Implementation Status](#current-implementation-status) for a note on other directories present in the working tree.
+---
 
-## Data Flow
-
-1. A JSON file describing one day (`log_date` + optional `personal`, `office`, `learning`, `finance`, `food`, `habits` sections) is dropped into `etl/data/raw/`.
-2. `etl/pipeline.py` picks up every `*.json` file in that folder (sorted by filename) and runs each one through **extract → validate → transform → load**.
-3. On success, the file is moved to `etl/data/processed/`. On failure at any stage, it is moved to `etl/data/failed/` and the failure is recorded in `pipeline_errors`.
-4. Loaded data lands across `daily_logs` and six topic-specific child tables in PostgreSQL.
-5. SQL views (`daily_summary`, `weekly_summary`, `monthly_summary`) and the queries in `sql/queries/` are run manually against the database for analytics — there is no scheduler or dashboard that runs them automatically.
-
-## ETL Pipeline
-
-The pipeline is orchestrated by [etl/pipeline.py](./etl/pipeline.py) and processes files one at a time in a single batch run (`run_pipeline()`):
-
-| Stage | Module | Responsibility |
-|---|---|---|
-| Extract | [etl/extract/daily_input.py](./etl/extract/daily_input.py) | Reads and parses the JSON file; raises `FileNotFoundError`/`ValueError` on missing or malformed input |
-| Validation | [etl/validation/daily_validation.py](./etl/validation/daily_validation.py) | Checks the `log_date` format and business-rule ranges on the fields that are present |
-| Transformation | [etl/transform/daily_transform.py](./etl/transform/daily_transform.py) | Normalizes the record so every top-level section key (`personal`, `office`, …) is always present |
-| Load | [etl/load/postgres_loader.py](./etl/load/postgres_loader.py) | Upserts `daily_logs` plus all six child tables in one transaction, wrapped in retry logic |
-
-Each stage is tracked explicitly (the `stage` variable in `process_file()`), so a failure is always attributable to exactly one of `EXTRACT`, `VALIDATION`, `TRANSFORMATION`, or `LOAD` — the same four values enforced by the `chk_pipeline_errors_stage` CHECK constraint on `pipeline_errors`.
-
-See [etl/README.md](./etl/README.md) for the full pipeline breakdown.
-
-## Database Architecture
+## Database Schema (PostgreSQL OLTP)
 
 ```mermaid
 erDiagram
@@ -105,219 +103,98 @@ erDiagram
     PIPELINE_RUNS ||--o{ PIPELINE_ERRORS : "has"
 ```
 
-`daily_logs` is the hub: one row per `(user_id, log_date)`. Each of the six topic tables (`personal_logs`, `office_logs`, `learning_logs`, `finance_logs`, `food_logs`, `habit_logs`) holds at most one row per `daily_log_id`, enforced by a `UNIQUE(daily_log_id)` constraint, and is deleted automatically via `ON DELETE CASCADE` if the parent `daily_logs` row is removed. This is a vertical-partitioning design — one logical daily record split into topic-specific, independently nullable tables — rather than one wide table.
+`daily_logs` enforces `UNIQUE(user_id, log_date)` and links 1:0..1 (`UNIQUE(daily_log_id)`, `ON DELETE CASCADE`) to six topic tables, while `pipeline_runs` and `pipeline_errors` commit on independent transactions so audit trails survive data-load rollbacks. Full details in [sql/schema/README.md](./sql/schema/README.md).
 
-`pipeline_runs` / `pipeline_errors` are a separate, unrelated domain: operational audit data with no foreign key back to `users` or `daily_logs`. Full details in [sql/schema/README.md](./sql/schema/README.md).
+---
 
-## OLTP vs. Analytics Layer
+## Setup & Usage
 
-| Layer | Location | Purpose |
-|---|---|---|
-| OLTP schema | `sql/schema/` | Normalized transactional tables that the ETL pipeline writes to |
-| Indexes | `sql/indexes/` | Indexes on `log_date`, `is_completed`, and every child table's `daily_log_id` FK |
-| Analytics views | `sql/views/` | Denormalized, pre-joined views for reporting (`daily_summary` feeds `weekly_summary` and `monthly_summary`) |
-| Analytics & monitoring queries | `sql/queries/` | Hand-written SQL for personal analytics and pipeline observability, run manually |
-
-There is no separate analytics database, warehouse, or ETL-to-OLAP replication — analytics run directly against the OLTP tables/views. See [sql/README.md](./sql/README.md).
-
-## Error Handling
-
-Every pipeline failure is caught and classified before the file is routed to `etl/data/failed/`:
-
-- **Validation failures** don't raise exceptions — `validate_daily_data()` returns `(False, errors)`, and `process_file()` records a `VALIDATION` error with all accumulated error messages joined together.
-- **Extract, transformation, and load failures** are caught by a single `try/except` in `process_file()`. The `stage` variable (set just before each step) tells the handler which stage was active when the exception occurred, and `type(error).__name__` becomes the recorded `error_type`.
-- Every recorded error is written to `pipeline_errors` (`pipeline_run_id`, `file_name`, `stage`, `error_type`, `error_message`) via [etl/load/pipeline_run_loader.py](./etl/load/pipeline_run_loader.py), independent of whatever happened in the data-loading transaction.
-
-## Retry and Transaction Behavior
-
-- **Retry** ([etl/utils/retry.py](./etl/utils/retry.py)) wraps only the **load** call. `retry_operation()` retries up to `MAX_RETRY_ATTEMPTS` (3, from `etl/config/settings.py`) with exponential backoff: `RETRY_DELAY * 2^(attempt-1)` seconds between attempts (2s, then 4s). If every attempt fails, the original exception is re-raised and the file is marked failed.
-- **Transactions** ([etl/load/postgres_loader.py](./etl/load/postgres_loader.py)): `load_daily_data()` performs the `daily_logs` upsert and all six child-table upserts on a single connection/cursor, and only commits after every insert succeeds. Any exception triggers `connection.rollback()` before re-raising, so a partially-loaded day never persists.
-- **Pipeline audit writes are intentionally separate transactions.** `create_pipeline_run()`, `record_pipeline_error()`, and `complete_pipeline_run()` each open their own connection and commit independently — so the audit trail survives even when a given file's data load is rolled back.
-
-## Validation Strategy
-
-Validation is hand-written business-rule checking, not schema/JSON-Schema validation — see [etl/validation/README.md](./etl/validation/README.md) for the full rule table. It runs once per file, before transformation, and only checks fields that are present in the input (`log_date` is the only field required to exist). It collects **all** violations into a single list rather than stopping at the first one.
-
-All numeric thresholds align with the database `CHECK` constraints, except `habits.reading_pages`, which caps at `10000` in validation while `chk_reading_pages` checks `>= 0` (bounded by `SMALLINT`). See [etl/validation/README.md](./etl/validation/README.md) for the full comparison.
-
-## Pipeline Monitoring
-
-Every call to `run_pipeline()` creates one `pipeline_runs` row (`RUNNING` → `SUCCESS` / `PARTIAL_SUCCESS` / `FAILED`) with `total_files`, `successful_files`, `failed_files`, and `execution_time`, and any per-file failure adds a row to `pipeline_errors`. These are queried directly with the hand-written SQL in [sql/queries/004_pipeline_monitoring.sql](./sql/queries/004_pipeline_monitoring.sql) — there is no dashboard or alerting on top of them yet.
-
-## Testing
-
-The suite currently has **89 tests** (83 unit tests and 6 integration tests).
-
-| Layer | Files | What it exercises |
-|---|---|---|
-| Unit | `tests/test_validation.py`, `test_transformation.py`, `test_retry.py`, `test_file_handler.py`, `test_loader.py`, `test_pipeline.py` | Validation rules, transformation shape, retry/backoff behavior, file collision handling, loader SQL parameters (mocked cursor), pipeline orchestration (mocked stages, real temp-folder file moves) |
-| Integration | `tests/integration/test_postgres_loader.py`, `test_pipeline_run_loader.py` | Real inserts/upserts against a live Postgres test database, including a rollback-on-CHECK-violation test |
-
-Integration tests connect to a **separate test database**, configured through `.env.test` (loaded explicitly by `tests/integration/conftest.py`), so they never touch the database used by `.env`. Details and commands in [tests/README.md](./tests/README.md).
-
-## Configuration
-
-The project reads database credentials from environment variables via `python-dotenv`:
-
-| File | Used by | Purpose |
-|---|---|---|
-| `.env` | `etl/load/postgres_loader.py` | Credentials for the main database |
-| `.env.test` | `tests/integration/conftest.py` | Credentials for the integration-test database |
-| `etl/config/settings.py` | `etl/pipeline.py` | Data folder paths, hardcoded `USER_ID = 1`, retry attempt count/delay |
-
-Both `.env` and `.env.test` are git-ignored. Use these placeholders as a starting point (never commit real values):
-
-```env
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=mydatahub
-DB_USER=postgres
-DB_PASSWORD=your_password
-```
-
-For the test database, point `.env.test` at a separate `DB_NAME` (e.g. `mydatahub_test`) so integration tests never run against real data.
-
-> **Note:** `.gitignore` excludes `.env.*` except `!.env.example`, but no `.env.example` currently exists in the repository. Create one from the template above if you need a shareable, secret-free reference.
-
-## Local Setup
-
+### 1. Local Environment
 ```bash
 git clone git@github.com:AyushNagras-07/MyDataHub.git
 cd MyDataHub
 
 python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
-
+source venv/bin/activate
 pip install -r requirements.txt
 
-cp .env.example .env            # or create .env manually — see Configuration above
+cp .env.example .env       # fill in Postgres, Azure, Databricks, and Gemini credentials
 ```
 
-`requirements.txt` currently lists: `psycopg2-binary`, `python-dotenv`, `pytest`.
-
-## Database Setup
-
-Run the schema, indexes, and views against a PostgreSQL database, in order:
-
+### 2. Run Local Batch ETL
 ```bash
-psql -U postgres -d mydatahub -f sql/schema/001_users.sql
-psql -U postgres -d mydatahub -f sql/schema/002_daily_logs.sql
-psql -U postgres -d mydatahub -f sql/schema/003_personal_logs.sql
-psql -U postgres -d mydatahub -f sql/schema/004_office_logs.sql
-psql -U postgres -d mydatahub -f sql/schema/005_learning_logs.sql
-psql -U postgres -d mydatahub -f sql/schema/006_finance_logs.sql
-psql -U postgres -d mydatahub -f sql/schema/007_food_logs.sql
-psql -U postgres -d mydatahub -f sql/schema/008_habit_logs.sql
-psql -U postgres -d mydatahub -f sql/schema/009_pipeline_runs.sql
-psql -U postgres -d mydatahub -f sql/schema/010_pipeline_errors.sql
-
-psql -U postgres -d mydatahub -f sql/indexes/001_indexes.sql
-
-psql -U postgres -d mydatahub -f sql/views/001_daily_summary.sql
-psql -U postgres -d mydatahub -f sql/views/002_weekly_summary.sql
-psql -U postgres -d mydatahub -f sql/views/003_monthly_summary.sql
-```
-
-Repeat against a second database (e.g. `mydatahub_test`) for the integration test suite. `sql/seeds/sample_data.sql` exists but is currently empty — there is no seed data to load yet. Full walkthrough in [sql/README.md](./sql/README.md).
-
-## How to Run the Pipeline
-
-Drop one or more JSON files into `etl/data/raw/` (see `etl/data/processed/2026-08-13.json` for a real example of the expected shape), then run:
-
-```bash
+# Drop daily JSON files into etl/data/raw/, then run:
 python -m etl.pipeline
 ```
 
-Each file is processed independently — one invalid or failing file does not stop the others from being loaded.
-
-### Example Pipeline Execution
-
-Representative output for a batch of two files (one valid, one with an out-of-range `office.hours_worked`), based on the actual log format in `etl/pipeline.py` and the validation rules in `etl/validation/daily_validation.py`:
-
-```
-2026-08-13 09:02:11,102 | INFO | Starting MyDataHub Batch ETL
-2026-08-13 09:02:11,110 | INFO | Pipeline run created | run_id=14
-2026-08-13 09:02:11,112 | INFO | Found 2 JSON files
-2026-08-13 09:02:11,115 | INFO | Processing file: etl/data/raw/2026-08-13.json
-2026-08-13 09:02:11,120 | INFO | Extract completed
-2026-08-13 09:02:11,121 | INFO | Validation passed
-2026-08-13 09:02:11,122 | INFO | Transformation completed
-2026-08-13 09:02:11,145 | INFO | Load completed
-2026-08-13 09:02:11,146 | INFO | File moved to processed: 2026-08-13.json
-2026-08-13 09:02:11,150 | INFO | Processing file: etl/data/raw/2026-08-14.json
-2026-08-13 09:02:11,152 | ERROR | VALIDATION failed | file=etl/data/raw/2026-08-14.json | errors=['office.hours_worked must be between 0 and 24, got 30']
-2026-08-13 09:02:11,155 | INFO | File moved to failed: 2026-08-14.json
-2026-08-13 09:02:11,156 | INFO | ==================================================
-2026-08-13 09:02:11,156 | INFO | BATCH PIPELINE SUMMARY
-2026-08-13 09:02:11,156 | INFO | ==================================================
-2026-08-13 09:02:11,156 | INFO | Total files: 2
-2026-08-13 09:02:11,156 | INFO | Successful files: 1
-2026-08-13 09:02:11,156 | INFO | Failed files: 1
-2026-08-13 09:02:11,156 | INFO | Success rate: 50.00%
-2026-08-13 09:02:11,156 | INFO | Execution time: 0.05 seconds
-2026-08-13 09:02:11,156 | INFO | Failed files list: ['2026-08-14.json']
-2026-08-13 09:02:11,156 | INFO | ==================================================
+### 3. Run Cloud Sync & Databricks Job Manually
+```bash
+python scripts/check_azure_adls.py          # verify Entra ID RBAC
+python scripts/check_databricks_auth.py     # verify Databricks PAT + Unity Catalog
+python -m etl.load.adls_loader              # idempotent SHA-256 upload to ADLS Gen2
+python -m etl.load.adls_databricks_bridge   # sync ADLS -> Databricks Volume
+python scripts/setup_databricks_job.py      # provision/update 3-task Serverless Job
+python -m etl.load.databricks_job_runner    # trigger Bronze -> Silver -> Gold job
 ```
 
-Logging is console-only (`logging.basicConfig`, INFO level) — there is currently no log file output, despite `*.log` being present in `.gitignore`.
+### 4. Run Full Orchestration with Docker Airflow
+```bash
+docker compose --env-file docker/.env -f docker/docker-compose.airflow.yml up -d
+# Airflow UI: http://localhost:8080 (default admin / admin)
 
-## How to Run Tests
+# Stop containers when done:
+docker compose --env-file docker/.env -f docker/docker-compose.airflow.yml down
+```
+
+### 5. Query Gold Metrics with Grounded AI
+```bash
+python -m ai.ask "How did my mood and study hours trend weekly?"
+python -m ai.ask "Compare my average mood on exercise days versus non-exercise days"
+```
+
+---
+
+## Testing
 
 ```bash
-pip install -r requirements.txt   # includes pytest
+# Fast unit tests only (no DB or cloud calls required)
+pytest tests/ --ignore=tests/integration -v
 
-# Unit tests only (no database required)
-pytest tests/ --ignore=tests/integration
+# Live PostgreSQL integration tests (requires .env.test + schema applied)
+python -m pytest tests/integration -v
 
-# Full suite, including integration tests (requires a live Postgres test DB
-# configured via .env.test, with the schema in sql/schema/ already applied)
-pytest
+# Full suite
+python -m pytest -v
 ```
 
-See [tests/README.md](./tests/README.md) for what each layer needs and how they isolate themselves from production data.
+See [tests/README.md](./tests/README.md) for the complete breakdown of unit and integration tests.
 
-## Current Implementation Status
+---
+
+## Implementation Status
 
 | Component | Status |
 |---|---|
-| ETL pipeline (extract → validate → transform → load) | ✅ Implemented |
-| PostgreSQL OLTP schema (10 tables, FKs, CHECK constraints) | ✅ Implemented |
-| Retry with exponential backoff on load | ✅ Implemented |
-| Transactional load with rollback | ✅ Implemented |
-| Pipeline run & error audit tables | ✅ Implemented |
-| SQL views (daily / weekly / monthly summary) | ✅ Implemented |
-| Pipeline monitoring queries | ✅ Implemented |
-| Unit + integration tests (89 tests) | ✅ Implemented |
-| Personal analytics queries (`sql/queries/003_analytics_queries.sql`) | ✅ Implemented |
-| Seed data (`sql/seeds/sample_data.sql`) | ✅ Implemented (initial user seed) |
-| Additional query placeholders (`001_validation_queries.sql`, `002_constraint_tests.sql`) | ⏳ Placeholder files, empty |
-| `.env.example` | ⏳ Referenced in `.gitignore`, not present in the repository |
-| Containerization / Docker (`docker/`) | ✅ Implemented (`postgres:16`, `etl`, and Airflow `LocalExecutor` compose stack) |
-| Scheduling / orchestration (Airflow) | ✅ Implemented (`airflow/dags/mydatahub_daily_pipeline.py` + Databricks Jobs API) |
-| Cloud Lakehouse (Azure ADLS Gen2 + Databricks Free Edition) | ✅ Implemented (ADLS Gen2 RBAC ingestion + Volume sync bridge + Medallion Delta notebooks) |
-| AI-generated insights (`ai/`) | ✅ Implemented (read-only Gold SQL guard + Databricks SQL Warehouse + Gemini/Groq free tier) |
+| Local ETL pipeline (`extract` → `validate` → `transform` → `load`) | ✅ Implemented |
+| PostgreSQL OLTP schema, indexes, views, monitoring SQL | ✅ Implemented |
+| Docker Compose (`postgres:16`, `etl`, Airflow `LocalExecutor`) | ✅ Implemented |
+| Azure ADLS Gen2 + Entra ID RBAC ingestion & Volume sync | ✅ Implemented |
+| Databricks Free Edition Medallion (`Bronze` / `Silver` + `Quarantine` / `Gold`) | ✅ Implemented |
+| Databricks Jobs API 3-task Serverless job + Airflow DAG | ✅ Implemented |
+| Grounded Gemini AI Gold analytics + read-only SQL guard | ✅ Implemented |
+| Automated unit + integration test suite | ✅ Implemented |
+| `.env.example` & Operations Recovery Runbook | ✅ Implemented |
+| `001_validation_queries.sql`, `002_constraint_tests.sql` | ⏳ Empty placeholder files |
 
-## Future Roadmap
-
-- Infrastructure-as-code (`infrastructure/` exists for future Terraform/Bicep).
-- Phase 8 portfolio polish (`.env.example`, end-to-end recovery runbook, and final architecture diagrams).
-- Filled-in `sql/queries/001_validation_queries.sql` and `002_constraint_tests.sql`.
-
-## Author
-
-**Ayush Nagras** — [github.com/AyushNagras-07](https://github.com/AyushNagras-07)
+---
 
 ## Documentation Index
 
-- [ETL Documentation](./etl/README.md)
-- [Extraction](./etl/extract/README.md)
-- [Validation](./etl/validation/README.md)
-- [Transformation](./etl/transform/README.md)
-- [Load](./etl/load/README.md)
-- [Utils (retry, file handling)](./etl/utils/README.md)
-- [Database Documentation](./sql/README.md)
-- [Schema](./sql/schema/README.md)
-- [Queries](./sql/queries/README.md)
-- [AI Gold Analytics Documentation](./ai/README.md)
-- [Databricks Lakehouse Documentation](./databricks/README.md)
+- [Operations & Failure Recovery Runbook](./docs/RECOVERY_RUNBOOK.md)
+- [ETL Documentation](./etl/README.md) ([Extract](./etl/extract/README.md), [Validation](./etl/validation/README.md), [Transform](./etl/transform/README.md), [Load](./etl/load/README.md), [Utils](./etl/utils/README.md))
+- [Database Documentation](./sql/README.md) ([Schema](./sql/schema/README.md), [Queries](./sql/queries/README.md))
+- [Databricks Lakehouse](./databricks/README.md)
+- [Grounded AI Gold Analytics](./ai/README.md)
 - [Testing Documentation](./tests/README.md)
+
+**Author:** Ayush Nagras — [github.com/AyushNagras-07](https://github.com/AyushNagras-07)
